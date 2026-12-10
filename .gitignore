@@ -1,0 +1,8 @@
+/AGENTS.md
+/guide.md
+/problem_set/
+
+/.env
+.venv/
+__pycache__/
+.pytest_cache/
