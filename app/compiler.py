@@ -144,8 +144,11 @@ class Compiler:
             from .parser import condition
             try:
                 self.cache[text] = condition(text)
-            except (ValueError, IndexError, RecursionError) as exc:
-                raise CompilationError(str(exc)) from exc
+            except Exception as exc:
+                # Escalate to the provider only when one is configured; otherwise fail the ruleset (422).
+                if self.fake or not (os.getenv("PUKU_BASE_URL") and os.getenv("LLM_API_KEY")):
+                    raise CompilationError(str(exc)) from exc
+                LOG.warning("Local parse failed, escalating to provider: %s", exc)
         if text not in self.cache:
             if text not in self.pending:
                 task = asyncio.create_task(asyncio.wait_for(self.translate(text), 5))

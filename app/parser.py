@@ -8,29 +8,29 @@ NAMES = [
     ("counterparty.mins_since_beneficiary_add", r"(?:minutes|time|since|ago).*beneficiar|beneficiar.*(?:minutes|ago)"),
     ("counterparty.first_seen_days", r"days.*(?:first paid|first payment|first seen)|first paid.*days"),
     ("counterparty.confirmed_fraud", r"(?:payee|counterparty).*confirm.*fraud|confirmed fraudulent payee"),
-    ("counterparty.is_new", r"new payee|payee.*(?:never paid|new to)|never paid.*payee"),
+    ("counterparty.is_new", r"new payee|payee.*(?:never paid|new to|\bnew\b)|never paid.*payee"),
     ("txn.amount_pct_of_monthly_avg", r"percent|percentage|as a %"),
-    ("txn.geo_is_home", r"(?:matches|equals|at|in|same as).*home (?:city|district|location)|geo is home"),
-    ("txn.hour", r"dhaka.*hour|hour.*dhaka|local hour"),
+    ("txn.geo_is_home", r"(?:matches|equals|at|in|same as).*home (?:city|district|location)|geo is home|(?:from|is|at|in|outside|away from) (?:the customer.s|their|his|her) (?:own )?(?:home|usual) (?:city|district|place|location|area)|(?:from|at) home\b"),
+    ("txn.hour", r"dhaka.*hour|hour.*dhaka|local hour|\bhour\b|o.clock"),
     ("account.balance", r"balance|available funds|could still spend"),
     ("f.last_out_memo", r"(?:last|latest|most recent).*(?:transfer.*cash|outgoing).*memo|memo.*(?:transfer.*cash|outgoing)"),
     ("f.last_memo", r"(?:last|latest|most recent).*memo|memo.*(?:latest|last|most recent)"),
-    ("f.last_reset_method", r"(?:last|latest|most recent).*reset.*method|method.*(?:latest|last|most recent).*reset"),
+    ("f.last_reset_method", r"(?:last|latest|most recent).*reset.*(?:method|done by|by qlit|through|via|using)|method.*(?:latest|last|most recent).*reset"),
     ("f.new_device", r"(?:latest|last|most recent).*new device|new device.*(?:latest|last|most recent).*change"),
     ("event.customer.age_band", r"age band|aged\b"),
-    ("event.customer.account_age_days", r"account age|days.*account.*open|account.*days old"),
-    ("event.customer.last_active_days", r"last active|inactive.*days"),
+    ("event.customer.account_age_days", r"account age|days.*account.*open|account.*days old|account.*opened|opened.*days"),
+    ("event.customer.last_active_days", r"last active|inactive|not been active|been silent|dormant|no activity"),
     ("event.customer.avg_monthly_out", r"monthly.*(?:outgoing|average)|average monthly"),
     ("event.customer.home_geo", r"home (?:city|district|location)"),
-    ("event.customer.segment", r"segment|elderly customer|salaried customer|student customer"),
+    ("event.customer.segment", r"segment|\b(?:elderly|salaried|students?|expat family|business customer|general customer)\b"),
     ("event.counterparty.bank", r"payee.s bank|payee bank"),
     ("event.counterparty.name", r"payee.s name|payee name"),
     ("event.counterparty.account_id", r"payee.s account|payee account"),
     ("event.merchant.category", r"merchant.*category|merchant sells"),
     ("event.merchant.country", r"merchant.*country"),
     ("event.merchant.id", r"merchant.*(?:id|identifier)"),
-    ("event.biller_category", r"bill(?:er)?.*category"),
-    ("event.entry_mode", r"entry mode|point of sale|online card"),
+    ("event.biller_category", r"bill(?:er)?.*(?:category|kind|type|is for)|kind of bill"),
+    ("event.entry_mode", r"entry mode|point of sale|\bonline\b|\bpos\b"),
     ("event.rail", r"rail|sent by|via (?:npsb|rtgs|beftn)"),
     ("event.counterparty.first_seen", r"date.*first paid|first.seen date"),
     ("event.device_id", r"(?:current |payment.s )?device (?:used|identifier|id)"),
@@ -50,13 +50,13 @@ NAMES = [
     ("event.beneficiary.name", r"beneficiary.*name|saved payee.*name"),
     ("event.beneficiary.bank", r"beneficiary.*bank|saved payee.*bank"),
     ("event.amount", r"\bamount\b"), ("event.memo", r"\bmemo\b"),
-    ("event.geo", r"location|city|district"),
+    ("event.geo", r"location|city|district|\bplace\b|where (?:it|this)|made (?:from|in)"),
 ]
 TYPES = {"TRANSFER":r"transfer", "LOGIN":r"log[ -]?in|logg?ed in", "CARD_TXN":r"card (?:payment|transaction|charge)",
-         "BILL_PAY":r"bill payment", "MFS_CASHOUT":r"cash[ -]?out"}
-SINCE = [("sim_swap",r"sim.*swap"),("device_change",r"device.*chang"),("reset",r"password.*reset"),
-         ("fail",r"fail.*log|unsuccessful log"),("login",r"successful log|logged in successfully"),
-         ("out",r"outgoing payment")]
+         "BILL_PAY":r"bill payment|\bbills\b|paid.*\bbill", "MFS_CASHOUT":r"cash(?:ed|es|ing)?[ -]?out"}
+SINCE = [("sim_swap",r"sim.*swap"),("device_change",r"device.*chang|chang\w* (?:the |their )?device|(?:to|onto) a new device|switched device"),("reset",r"password.*reset|reset.*password|\breset\b"),
+         ("fail",r"fail.*log|log.*fail|unsuccessful log"),("login",r"successful log|logged in successfully"),
+         ("out",r"outgoing payment"),("login",r"logg?ed in|log[ -]?in")]
 NUMBER = r"(?<!\w)-?\d+(?!\w)"
 PREFIX = {"at least":"gte", "more than":"gt", "at most":"lte", "no more than":"lte","less than":"lt"}
 ENUMS = {"at a point of sale":"POS","point of sale":"POS","aged 60 or more":"60+",
@@ -69,14 +69,14 @@ def aggregate(s, window):
     if "outgoing payment" in s:
         kinds = OUT
     distinct = re.search(r"different|distinct|unique",s)
-    op = "distinct" if distinct else "max" if re.search(r"largest|maximum|biggest|highest",s) else "sum" if re.search(r"sum|total|combined amount",s) else "count"
-    current = bool(re.search(r"includ(?:es?|ing) (?:the |this )?(?:current|payment|one)|current (?:event|payment) (?:also )?counts|counting this",s))
+    op = "distinct" if distinct else "max" if re.search(r"largest|maximum|biggest|highest",s) else "sum" if re.search(r"\bsum\b|total|combined|add(?:s|ed)? up|altogether|in all\b",s) or ("taka" in s and not re.search(r"\b100 (?:taka )?or[ _]less|(?:at most|no more than) 100\b|\b10000\b",s)) else "count"
+    current = bool(re.search(r"includ(?:es?|ing|ed) (?:the |this )?(?:current|payment|one|event|transfer)|(?:current|this) (?:event|payment|one|transfer) (?:also |too )?(?:counts|included|counted)|counting this|with this one|this one included",s)) and not re.search(r"not (?:counting|including)|exclud",s)
     where = ""
     if re.search(r"fail|unsuccessful|success.*false",s):
         where = "failed"
-    elif "10000" in s and "device" in s and "amount" in s:
+    elif "10000" in s and "device" in s:
         where = "amount>=10000"
-    elif re.search(r"(?:at most|no more than) 100\b|\b100 (?:taka )?or less",s):
+    elif re.search(r"(?:at most|no more than) 100\b|\b100 (?:taka )?or[ _]less",s):
         where = "amount<=100"
     elif re.search(r"new payee|never paid|first.seen.*null",s):
         where = "new payee"
@@ -85,7 +85,11 @@ def aggregate(s, window):
     key = next((key for pattern,key in [(r"same payee","counterparty.account_id"),(r"same device","device_id"),
                (r"same customer","customer.id"),(r"same account","account_id"),(r"same card","card_id")]
                if re.search(pattern,s)),None)
-    if key:
+    if not key and len(candidates) > 1:
+        key = next((key for pattern,key in [(r"\bdevice (?:has|was|saw|had)|(?:on|from|by|this|that) (?:this |the )?device\b(?!s)","device_id"),
+                   (r"\bcard\b","card_id"),(r"payee","counterparty.account_id"),(r"customer|they|their","customer.id"),
+                   (r"account","account_id")] if re.search(pattern,s)),None)
+    if key and any(v.key == key for k,v in candidates):
         candidates = [(k,v) for k,v in candidates if v.key == key]
     if any(word in s for word in ("different devices","distinct devices","unique devices")):
         candidates = [(k,v) for k,v in candidates if v.field == "device_id"]
@@ -93,14 +97,14 @@ def aggregate(s, window):
 
 
 def fact(s):
-    window = re.search(r"(?:in|during|over) (?:the )?(?:(?:last|past|preceding|previous) )?(\d+)[ -]minutes?",s)
+    window = re.search(r"(?:in|during|over|within|across) the (?:(?:last|past|preceding|previous|prior) )?(\d+)[ -]minutes?|(?:last|past|preceding|previous|prior) (\d+)[ -]minutes?|(\d+)[ -]minutes? (?:before|leading up|prior)",s)
     if window:
-        return aggregate(s,int(window[1]))
+        return aggregate(s,int(window[1] or window[2] or window[3]))
     if re.search(r"since|ago|minutes.*(?:after|elapsed)",s):
         for suffix, pattern in SINCE:
             if re.search(pattern,s):
                 return "f.mins_since_" + suffix
-    if re.search(r"event (?:is|type)|(?:it.s|it is|this is) (?:a |an )?(?:transfer|card payment|bill payment|cash.out)",s) and not re.search(r"payee|amount|rail",s):
+    if re.search(r"event (?:is|type)|(?:it.s|it is|this is) (?:a |an )?(?:mfs )?(?:transfer|card payment|bill payment|cash.out)",s) and not re.search(r"payee|amount|rail",s):
         return "event.type"
     for name, pattern in NAMES:
         if re.search(pattern,s):
@@ -128,6 +132,7 @@ def condition(text):
     s = re.sub(r"\([^()]*(?:transfer|cash-out|payment)[^()]*\)", " ", s)
     s = re.sub(r"(qlit\d+)\s*,?\s*(?:and|or|,)\s*(?=qlit\d+)",r"\1 ",s)
     s = re.sub(r",?\s*and on top of both of those\s*", " and ", s)
+    s = re.sub(r",\s*((?:not )?(?:counting|including|excluding|with) (?:this|the current) (?:one|event|payment|transfer)(?: too| as well)?)\s*,?", r" \1 ", s)
     s = re.sub(r"\b(?:three|two|four) things(?: come together)?\s*:", "all of these: ", s)
     s = re.sub(r",? which is (?:always|never) (?:true|false)", "", s)
     # A catalog description may spell out the four outgoing event kinds inline.
@@ -158,8 +163,12 @@ def condition(text):
         else:
             # Window and historical filter numbers describe the fact itself.
             comparisons = []
-            for m in re.finditer(r"(no more than|at most|at least|more than|less than) ("+NUMBER+r")|("+NUMBER+r")(?: (?:taka|minutes?|times))?(?: ago)? or_(more|less)",part):
+            for m in re.finditer(r"(no more than|at most|at least|more than|less than) ("+NUMBER+r")|("+NUMBER+r")(?: (?:taka|minutes?|times|days?|percent|%))?(?: ago)? or_(more|less)",part):
                 comparisons.append((PREFIX[m[1]] if m[1] else {"more":"gte","less":"lte"}[m[4]],int(m[2] or m[3])))
+            if not comparisons and re.search(r"or_(?:more|less)",part):
+                bare = re.findall(NUMBER, re.sub(r"\d+[ -]minutes? before|(?:the|last|past) \d+[ -]minutes?|qlit\d+", " ", part))
+                if len(bare) == 1:
+                    comparisons.append(("gte" if "or_more" in part else "lte", int(bare[0])))
             if comparisons:
                 if len(comparisons)>1 and name in CATALOG and CATALOG[name].where in ("amount>=10000","amount<=100"):
                     filt = ("gte",10000) if CATALOG[name].where == "amount>=10000" else ("lte",100)
@@ -181,7 +190,7 @@ def condition(text):
                 elif any(re.search(r"\b"+e+r"\b",part) for e in ENUMS):
                     val = next(v for e,v in ENUMS.items() if re.search(r"\b"+e+r"\b",part))
                 elif name in ("counterparty.is_new","counterparty.confirmed_fraud","txn.geo_is_home"):
-                    val = True
+                    val = not re.search(r"\bnot\b|n't|\bnever been\b|outside|away from|different from|other than|false",part) if name != "counterparty.is_new" else not re.search(r"\bnot (?:a )?new\b|false|paid before(?! )|already paid",part) or bool(re.search(r"never paid|not paid",part))
                 else:
                     raise ValueError("unrecognized comparison")
         return dict(fact=name,op=op,value=val)
