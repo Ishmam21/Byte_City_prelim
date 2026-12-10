@@ -7,7 +7,7 @@ from .features import CATALOG, EVENT, OUT
 NAMES = [
     ("counterparty.mins_since_beneficiary_add", r"(?:minutes|time|since|ago).*beneficiar|beneficiar.*(?:minutes|ago)"),
     ("counterparty.first_seen_days", r"days.*(?:first paid|first payment|first seen)|first paid.*days"),
-    ("counterparty.confirmed_fraud", r"(?:payee|counterparty).*confirm.*fraud|confirmed fraudulent payee"),
+    ("counterparty.confirmed_fraud", r"(?:payee|counterparty).*confirm.*fraud|confirmed fraudulent payee|analysts.*confirm|confirm.*fraudster"),
     ("counterparty.is_new", r"new payee|payee.*(?:never paid|new to|\bnew\b)|never paid.*payee"),
     ("txn.amount_pct_of_monthly_avg", r"percent|percentage|as a %"),
     ("txn.geo_is_home", r"(?:matches|equals|at|in|same as).*home (?:city|district|location)|geo is home|(?:from|is|at|in|outside|away from) (?:the customer.s|their|his|her) (?:own )?(?:home|usual) (?:city|district|place|location|area)|(?:from|at) home\b"),
@@ -23,6 +23,11 @@ NAMES = [
     ("event.customer.avg_monthly_out", r"monthly.*(?:outgoing|average)|average monthly"),
     ("event.customer.home_geo", r"home (?:city|district|location)"),
     ("event.customer.segment", r"segment|\b(?:elderly|salaried|students?|expat family|business customer|general customer)\b"),
+    ("event.beneficiary.account_id", r"beneficiary.*account|saved payee.*account"),
+    ("event.beneficiary.name", r"beneficiary.*name|saved payee.*name"),
+    ("event.beneficiary.bank", r"beneficiary.*bank|saved payee.*bank"),
+    ("event.old_device_id", r"old device|previous device|device before the change"),
+    ("event.new_device_id", r"device after the change"),
     ("event.counterparty.bank", r"payee.s bank|payee bank"),
     ("event.counterparty.name", r"payee.s name|payee name"),
     ("event.counterparty.account_id", r"payee.s account|payee account"),
@@ -43,7 +48,7 @@ NAMES = [
     ("event.new_device_id", r"new device"),
     ("event.method", r"reset method|method.*reset"),
     ("event.source", r"salary source|who paid the salary|salary payer"),
-    ("event.ref_seq", r"referenced sequence|sequence.*verdict|verdict.*sequence"),
+    ("event.ref_seq", r"referenced seq|\bseq(?:uence)?\b.*verdict|verdict.*\bseq(?:uence)?\b|earlier event.s seq|seq of the earlier"),
     ("event.verdict", r"analyst.s verdict|verdict"),
     ("event.success", r"login succeeded|login worked|login success"),
     ("event.beneficiary.account_id", r"beneficiary.*account|saved payee.*account"),
@@ -60,8 +65,14 @@ SINCE = [("sim_swap",r"sim.*swap"),("device_change",r"device.*chang|chang\w* (?:
 NUMBER = r"(?<!\w)-?\d+(?!\w)"
 PREFIX = {"at least":"gte", "more than":"gt", "at most":"lte", "no more than":"lte","less than":"lt"}
 ENUMS = {"at a point of sale":"POS","point of sale":"POS","aged 60 or more":"60+",
-         "expat family":"EXPAT_FAMILY","students":"STUDENT","elderly customers":"ELDERLY", **{v.lower():v for v in
+         "expat family":"EXPAT_FAMILY","students":"STUDENT","expatriate families":"EXPAT_FAMILY","expatriate family":"EXPAT_FAMILY","expat families":"EXPAT_FAMILY","elderly customers":"ELDERLY", **{v.lower():v for v in
          "NPSB BEFTN RTGS INTERNAL POS ONLINE STUDENT SALARIED BUSINESS ELDERLY GENERAL FRAUD LEGIT".split()}}
+
+
+OTHER_TYPES = {"ANALYST_VERDICT":r"analyst verdict","SIM_SWAP":r"sim swap","DEVICE_CHANGE":r"device change",
+               "PASSWORD_RESET":r"password reset","BENEFICIARY_ADD":r"beneficiary add","SALARY_CREDIT":r"salary credit",
+               "REMITTANCE_IN":r"(?:incoming )?remittance"}
+AGE = r"aged (\d+) to (\d+)|aged (\d+)-(\d+)|\b(18-25|26-35|36-45|46-59)\b|aged 60 or more|\b60\+"
 
 
 def aggregate(s, window):
@@ -104,7 +115,7 @@ def fact(s):
         for suffix, pattern in SINCE:
             if re.search(pattern,s):
                 return "f.mins_since_" + suffix
-    if re.search(r"\bevent type\b|type of (?:the |this )?event|\bthe event is (?:a|an)\b|(?:it.s|it is|this is) (?:a |an )?(?:mfs )?(?:transfer|card payment|bill payment|cash.out)",s) and not re.search(r"payee|amount|rail",s):
+    if re.search(r"\bevent type\b|type of (?:the |this )?event|\bthe event is (?:a|an)\b|(?:it.s|it is|this is) (?:a |an )?(?:analyst verdict|login|sim swap|device change|password reset|beneficiary add|salary credit|incoming remittance|mfs )?(?:transfer|card payment|bill payment|cash.out)",s) and not re.search(r"payee|amount|rail",s):
         return "event.type"
     for name, pattern in NAMES:
         if re.search(pattern,s):
@@ -123,6 +134,11 @@ def condition(text):
         return f" qlit{len(literals)-1} "
     s = re.sub(r'"([^"]*)"',mask,text).lower().replace("’","'")
     s = " ".join(s.replace(";", ",").split())
+    def age(match):
+        lo, hi = match[1] or match[3], match[2] or match[4]
+        literals.append(match[5] or (f"{lo}-{hi}" if lo else "60+"))
+        return f"aged qlit{len(literals)-1}"
+    s = re.sub(AGE, age, s)
     s = re.sub(r",\s*((?:in|during|over) the (?:last |past )?\d+[ -]minutes? before this (?:one|event|payment|transfer))\s*,", r" \1", s)
     intro = re.search(r"\b(?:if|when|whenever|provided that)\b",s)
     if not intro:
@@ -182,7 +198,9 @@ def condition(text):
                 rhs = re.split(r"\b(?:equal to|equals|other than|is)\b",part)[-1].strip()
                 tokens = re.findall(r"qlit\d+|"+NUMBER+r"|\b(?:true|false|null)\b",rhs)
                 op = "neq" if re.search(r"not equal|other than",part) else "eq"
-                if name == "event.type" and any(re.search(pattern,rhs) for pattern in TYPES.values()):
+                if name == "event.type" and any(re.search(pattern,rhs) for pattern in OTHER_TYPES.values()):
+                    val = next(k for k,pattern in OTHER_TYPES.items() if re.search(pattern,rhs))
+                elif name == "event.type" and any(re.search(pattern,rhs) for pattern in TYPES.values()):
                     val = next(k for k,pattern in TYPES.items() if re.search(pattern,rhs))
                 elif name == "event.customer.age_band" and re.search(r"\b(?:18-25|26-35|36-45|46-59|60\+)($|\s)",rhs):
                     val = re.search(r"18-25|26-35|36-45|46-59|60\+",rhs)[0]
@@ -202,6 +220,7 @@ def condition(text):
     s = re.sub(r",\s*(?=qlit\d+)", " ", s)
     literal_word = r"(?:qlit\d+|-?\d+|true|false|null|" + "|".join(ENUMS) + r")"
     s = re.sub(r"(?<=\w)\s*(?:,\s*(?:and |or )?| and | or )(?=" + literal_word + r"\b)", " ", s)
+    s = re.sub(r"(?<=\w)\s*(?:,\s*(?:and |or )?| and | or )(?=aged qlit\d+)", " ", s)
     tokens = [t.strip(" .:") for t in re.split(r"\s*(,|\band\b|\bor\b)\s*",s) if t.strip(" .:")]
     pos = 0
     def parse(depth=1):

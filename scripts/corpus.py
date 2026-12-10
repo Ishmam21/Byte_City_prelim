@@ -108,3 +108,19 @@ if __name__ == "__main__":
             bad += 1
             print("FAIL", words, "\n   want", want, "\n   got ", got)
     print(f"{len(CASES) - bad}/{len(CASES)} passed")
+
+# Regressions found by the adversarial tester (round 2).
+ROUND2 = [
+ ("If the customer's age band is one of these: aged 18 to 25, aged 60 or more, hold it as a social engineering scam and keep checking the rest.",
+  {"fact": "event.customer.age_band", "op": "in", "value": ["18-25", "60+"]}),
+ ("If whether the bank's analysts have confirmed this payee as a fraudster is false, approve it with no fraud reason and keep checking the rest.",
+  {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": False}),
+ ("Approve it with no fraud reason and keep checking the rest when the customer's segment is expatriate families.",
+  {"fact": "event.customer.segment", "op": "eq", "value": "EXPAT_FAMILY"}),
+ ('If the device before the change is something other than "D-77", hold it as an account takeover and keep checking the rest.',
+  {"fact": "event.old_device_id", "op": "neq", "value": "D-77"}),
+ ('If the saved payee\'s bank is none of these: "DBBL", hold it with no fraud reason and keep checking the rest.',
+  {"fact": "event.beneficiary.bank", "op": "not_in", "value": ["DBBL"]}),
+ ("If the event type is analyst verdict and the seq of the earlier event the verdict is about is 12, approve it with no fraud reason and keep checking the rest.",
+  {"all": [{"fact": "event.type", "op": "eq", "value": "ANALYST_VERDICT"}, {"fact": "event.ref_seq", "op": "eq", "value": 12}]}),
+]
