@@ -120,11 +120,20 @@ class Compiler:
         endpoint = url.rstrip("/").removesuffix("/v1") + "/v1/messages"
         feedback = ""
         async with self.limit:
-            for _ in range(2):
+            for attempt in range(3):
                 try:
                     response = await self.client.post(endpoint, headers={"x-api-key": key, "anthropic-version":"2023-06-01"},
                         json=dict(model=os.getenv("LLM_MODEL","puku-ai-2.7"), max_tokens=2048, temperature=0,
                                   system=PROMPT + feedback, messages=[dict(role="user",content=text)]))
+                    if response.status_code == 429 or response.status_code >= 500:
+                        # Rate limited or provider hiccup: back off (honouring Retry-After) inside the 5 s budget.
+                        try:
+                            delay = float(response.headers.get("retry-after", ""))
+                        except ValueError:
+                            delay = 0.25 * 2 ** attempt
+                        await asyncio.sleep(min(max(delay, 0), 1.5))
+                        feedback = ""
+                        continue
                     response.raise_for_status()
                     raw = "".join(b["text"] for b in response.json()["content"] if b["type"] == "text")
                     node = validate_node(json.loads(raw), text)
@@ -137,18 +146,41 @@ class Compiler:
                     feedback = "\nPrevious attempt failed: " + str(exc)
         raise CompilationError(feedback)
 
+    def degrade(self, rule, exc):
+        # One unreadable rule must not sink the whole ruleset with a 422: it becomes a rule that never matches.
+        LOG.warning("Rule %s could not be compiled, it will never match: %s", rule.get("id"), exc)
+        return dict(**rule, decision="APPROVE", reason="NONE", freeze=False, stop=False, condition={"any": []})
+
+    async def translate_once(self, text):
+        task = asyncio.create_task(asyncio.wait_for(self.translate(text), 5))
+        self.pending[text] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            self.pending.pop(text, None)
+
     async def one(self, rule):
         text = rule["text"]
-        fields = outcome(text)
+        try:
+            fields = outcome(text)
+        except CompilationError as exc:
+            if self.local:
+                return self.degrade(rule, exc)
+            raise
         if self.local and text not in self.cache:
             from .parser import condition
             try:
                 self.cache[text] = condition(text)
             except Exception as exc:
-                # Escalate to the provider only when one is configured; otherwise fail the ruleset (422).
                 if self.fake or not (os.getenv("PUKU_BASE_URL") and os.getenv("LLM_API_KEY")):
-                    raise CompilationError(str(exc)) from exc
+                    return self.degrade(rule, exc)
                 LOG.warning("Local parse failed, escalating to provider: %s", exc)
+        if self.local and text not in self.cache:
+            try:
+                await asyncio.shield(self.pending[text]) if text in self.pending else await self.translate_once(text)
+            except Exception as exc:
+                return self.degrade(rule, exc)
+            return dict(**rule, **fields, condition=self.cache[text])
         if text not in self.cache:
             if text not in self.pending:
                 task = asyncio.create_task(asyncio.wait_for(self.translate(text), 5))
