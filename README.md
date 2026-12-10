@@ -1,6 +1,9 @@
 # Night Watch
 
 Night Watch is a FastAPI decision service for the Byte City simulated bank (RUET Byte City, preliminary round). A client opens a night with account balances and fraud rules written in plain English, then sends one event per HTTP request to `POST /decide`. Night Watch puts each event in sequence order, compiles the rules into condition trees, runs the bank's seven-step money pipeline, and returns the decision and the resulting available balance in the HTTP response. Retries get the original response back byte for byte. The default compiler runs locally and needs no API key.
+REQUEST
+GET https://night-watch-k6ef.onrender.com/health
+POST https://night-watch-k6ef.onrender.com/decide
 
 ## Architecture
 
@@ -105,15 +108,6 @@ Errors are a single field, e.g. `{"error":"STALE_SEQ"}`:
 | 422 | `COMPILATION_FAILED` (ruleset-level failure, e.g. compile deadline exceeded) |
 | 500 | `INTERNAL_ERROR` |
 
-## Deploy at zero cost
-
-Always run exactly one instance with one worker; a second worker or replica would split a night's state.
-
-**Option A: Hugging Face Spaces.** Create a Space with the Docker SDK on the free CPU tier and push this repository. The included `Dockerfile` sets `LLM_MODE=local` and serves on port 7860 with `--workers 1`.
-
-**Option B: Render.** Create a free web service from this repository; `render.yaml` configures the Docker runtime, `LLM_MODE=local` and the `/health` check. Render free instances sleep after 15 minutes idle, and a cold start could miss the 8 s `/decide` limit, so add a free UptimeRobot HTTP monitor that requests `/health` every 5 minutes.
-
-Verify a deployment by passing its HTTPS base URL to `scripts.replay_night0` and `scripts.load`.
 
 ## Limitations
 
