@@ -4,7 +4,6 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /health
-    numInstances: 1
     envVars:
       - key: LLM_MODE
         value: local

@@ -24,7 +24,25 @@ async def lifespan(app):
         await app.state.service.close()
 
 
-app = FastAPI(title="Night Watch", lifespan=lifespan)
+DESCRIPTION = """
+Real-time fraud rule engine for the Byte City simulated banking nights.
+
+Every event of a night is posted to `POST /decide`. The service puts events back into `seq` order,
+keeps each night's ledger, holds and freezes, compiles the risk desk's spoken English rules into exact
+conditions, and returns the one correct decision synchronously.
+
+* **Ordering**: out-of-order events wait for missing sequences up to `gap_timeout_ms`, then the gap is skipped.
+* **Idempotency**: a duplicate `seq` returns the exact bytes of the first response; a different payload is `409 PAYLOAD_MISMATCH`.
+* **Rules**: compiled by a local deterministic parser, cached per text, with optional LLM escalation.
+* **State**: in memory, one process, one worker. Nights are fully isolated by `session_id`.
+"""
+TAGS = [
+    {"name": "Decisions", "description": "The single event endpoint the grader streams every night through."},
+    {"name": "Operations", "description": "Liveness for the platform and the grader."},
+]
+
+app = FastAPI(title="Night Watch", version="2.0.0", description=DESCRIPTION, openapi_tags=TAGS,
+              lifespan=lifespan)
 
 
 class Health(BaseModel):
@@ -48,7 +66,7 @@ class Money(BaseModel):
     explanation: str
 
 
-@app.get("/health")
+@app.get("/health", tags=["Operations"], summary="Liveness check")
 async def health() -> Health:
     return Health(status="ok")
 
@@ -81,7 +99,10 @@ errors = {status: {"description":" / ".join(codes),"content":{"application/json"
                                (409,["STALE_SEQ","PAYLOAD_MISMATCH"]), (422,["COMPILATION_FAILED"])]}
 
 
-@app.post("/decide", response_model=Ack | Money, responses=errors, openapi_extra={"requestBody":body_doc})
+@app.post("/decide", tags=["Decisions"], summary="Decide one event of a night",
+           description="Accepts any event type from the request schema and returns ACK, APPROVE, HOLD or DECLINE, "
+                       "or a 400/409/422 error body.",
+           response_model=Ack | Money, responses=errors, openapi_extra={"requestBody":body_doc})
 async def decide(request: Request):
     arrived = asyncio.get_running_loop().time()
     status, body = await request.app.state.service.handle(await request.body(), arrived)
