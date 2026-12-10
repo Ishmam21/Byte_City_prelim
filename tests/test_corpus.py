@@ -9,3 +9,11 @@ def test_spoken_phrase_links_to_keyword(words, expected):
     fact, op, value = expected
     text = "If " + words + ", then hold it for the analysts as mule activity and keep checking the rest."
     assert condition(text) == dict(fact=fact, op=op, value=value)
+
+
+from scripts.corpus import ROUND1
+
+
+@pytest.mark.parametrize(("text", "expected"), ROUND1)
+def test_full_rule_regressions(text, expected):
+    assert condition(text) == expected

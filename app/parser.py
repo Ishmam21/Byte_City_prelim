@@ -60,7 +60,7 @@ SINCE = [("sim_swap",r"sim.*swap"),("device_change",r"device.*chang|chang\w* (?:
 NUMBER = r"(?<!\w)-?\d+(?!\w)"
 PREFIX = {"at least":"gte", "more than":"gt", "at most":"lte", "no more than":"lte","less than":"lt"}
 ENUMS = {"at a point of sale":"POS","point of sale":"POS","aged 60 or more":"60+",
-         "expat family":"EXPAT_FAMILY", **{v.lower():v for v in
+         "expat family":"EXPAT_FAMILY","students":"STUDENT","elderly customers":"ELDERLY", **{v.lower():v for v in
          "NPSB BEFTN RTGS INTERNAL POS ONLINE STUDENT SALARIED BUSINESS ELDERLY GENERAL FRAUD LEGIT".split()}}
 
 
@@ -104,7 +104,7 @@ def fact(s):
         for suffix, pattern in SINCE:
             if re.search(pattern,s):
                 return "f.mins_since_" + suffix
-    if re.search(r"event (?:is|type)|(?:it.s|it is|this is) (?:a |an )?(?:mfs )?(?:transfer|card payment|bill payment|cash.out)",s) and not re.search(r"payee|amount|rail",s):
+    if re.search(r"\bevent type\b|type of (?:the |this )?event|\bthe event is (?:a|an)\b|(?:it.s|it is|this is) (?:a |an )?(?:mfs )?(?:transfer|card payment|bill payment|cash.out)",s) and not re.search(r"payee|amount|rail",s):
         return "event.type"
     for name, pattern in NAMES:
         if re.search(pattern,s):
@@ -122,7 +122,8 @@ def condition(text):
         literals.append(match[1])
         return f" qlit{len(literals)-1} "
     s = re.sub(r'"([^"]*)"',mask,text).lower().replace("’","'")
-    s = " ".join(s.split())
+    s = " ".join(s.replace(";", ",").split())
+    s = re.sub(r",\s*((?:in|during|over) the (?:last |past )?\d+[ -]minutes? before this (?:one|event|payment|transfer))\s*,", r" \1", s)
     intro = re.search(r"\b(?:if|when|whenever|provided that)\b",s)
     if not intro:
         raise ValueError("expected condition introduction")

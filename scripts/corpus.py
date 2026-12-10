@@ -83,6 +83,18 @@ CASES = [
  ("it is an MFS cash-out", ("event.type","eq","MFS_CASHOUT")),
 ]
 
+# Regressions found by the adversarial tester (round 1).
+ROUND1 = [
+ ('If any one of these: the memo contains any of these, ignoring case: "gift", "prize"; the payee\'s name is missing or null; or the amount is 7000 Taka or less, hold it as a social engineering scam and keep checking the rest.',
+  {"any":[{"fact":"event.memo","op":"contains_any","value":["gift","prize"]},{"fact":"event.counterparty.name","op":"is_missing","value":None},{"fact":"event.amount","op":"lte","value":7000}]}),
+ ("If what the customer could still spend from the account just before this event is no more than -100, decline it with no fraud reason and don't check any further rules.",
+  {"fact":"account.balance","op":"lte","value":-100}),
+ ("If the total amount of transfers to payees this account had never paid before, in the 90 minutes before this one, is 50000 Taka or more, decline it as a social engineering scam and keep checking the rest.",
+  {"fact":"f.out_new_sum_90m","op":"gte","value":50000}),
+ ("If the customer's segment is something other than students, hold it with no fraud reason and keep checking the rest.",
+  {"fact":"event.customer.segment","op":"neq","value":"STUDENT"}),
+]
+
 if __name__ == "__main__":
     from app.parser import condition
     bad = 0
