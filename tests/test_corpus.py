@@ -11,9 +11,9 @@ def test_spoken_phrase_links_to_keyword(words, expected):
     assert condition(text) == dict(fact=fact, op=op, value=value)
 
 
-from scripts.corpus import ROUND1, ROUND2
+from scripts.corpus import ROUND1, ROUND2, ROUND3
 
 
-@pytest.mark.parametrize(("text", "expected"), ROUND1 + ROUND2)
+@pytest.mark.parametrize(("text", "expected"), ROUND1 + ROUND2 + ROUND3)
 def test_full_rule_regressions(text, expected):
     assert condition(text) == expected

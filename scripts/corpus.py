@@ -124,3 +124,11 @@ ROUND2 = [
  ("If the event type is analyst verdict and the seq of the earlier event the verdict is about is 12, approve it with no fraud reason and keep checking the rest.",
   {"all": [{"fact": "event.type", "op": "eq", "value": "ANALYST_VERDICT"}, {"fact": "event.ref_seq", "op": "eq", "value": 12}]}),
 ]
+
+# Regressions found by the adversarial tester (round 3): wording outside 1.7, accepted defensively.
+ROUND3 = [
+ ('If the memo contains "customs", "parcel" or "police", and on top of that the payee is new, then decline it as social engineering, freeze the account, and don\'t check any further rules.',
+  {"all": [{"fact": "event.memo", "op": "contains_any", "value": ["customs", "parcel", "police"]}, {"fact": "counterparty.is_new", "op": "eq", "value": True}]}),
+ ('Hold it as card testing when this card has made at least 4 card payments in the 10 minutes before this one and the merchant\'s country is not "BD". Keep checking the rest.',
+  {"all": [{"fact": "f.card_count_10m", "op": "gte", "value": 4}, {"fact": "event.merchant.country", "op": "neq", "value": "BD"}]}),
+]

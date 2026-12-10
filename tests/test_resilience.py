@@ -52,3 +52,17 @@ def test_provider_rate_limit_backoff(monkeypatch):
             await compiler.close()
     assert asyncio.run(run())[0]["condition"] == dict(fact="event.amount", op="gte", value=900)
     assert len(calls) == 3
+
+
+def test_multiple_matches_resolve_to_strongest_decision():
+    # Problem Statement 10.2 step 6 ("the final decision is DECLINE and any matched DECLINE rule has
+    # freeze") implies mixed decisions can match together and DECLINE outranks HOLD and APPROVE.
+    from app.rules import resolve_matches
+    hold = dict(decision="HOLD", reason="MULE_ACTIVITY")
+    decline = dict(decision="DECLINE", reason="ACCOUNT_TAKEOVER")
+    approve = dict(decision="APPROVE", reason="NONE")
+    default = dict(decision="APPROVE", reason="NONE")
+    assert resolve_matches([approve, hold, decline], default) == ("DECLINE", ["ACCOUNT_TAKEOVER"])
+    assert resolve_matches([approve, hold], default) == ("HOLD", ["MULE_ACTIVITY"])
+    assert resolve_matches([approve], default) == ("APPROVE", ["NONE"])
+    assert resolve_matches([], dict(decision="HOLD", reason="CARD_TESTING")) == ("HOLD", ["CARD_TESTING"])

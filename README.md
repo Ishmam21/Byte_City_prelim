@@ -76,8 +76,8 @@ python -m scripts.fuzz http://127.0.0.1:8139          # validation fuzzing, then
 
 | Check | Result |
 |---|---|
-| pytest | 134 tests pass |
-| Spoken-rule corpus | 81/81 phrases, 95/95 adversarial full rules (two tester rounds) |
+| pytest | 137 tests pass |
+| Spoken-rule corpus | 81/81 phrases, 120/120 adversarial full rules (three tester rounds) |
 | Night 0 replay | All scored fields match, byte-identical replay after session end, about 0.11 s |
 | Load: two concurrent 30-payment nights | p99 344 ms, zero requests over 8 s |
 | Real 1.5 s gap | Closes in about 1.53 s; pending duplicate byte-identical; late copy gets `STALE_SEQ` |

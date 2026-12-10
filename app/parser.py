@@ -171,9 +171,9 @@ def condition(text):
         op, val = None, None
         if "is missing" in part or "missing or null" in part:
             op = "is_missing"
-        elif re.search(r"contains any|one of|none of",part):
-            match = re.search(r"contains any|none of|one of",part)
-            op = {"contains any":"contains_any","none of":"not_in","one of":"in"}[match[0]]
+        elif re.search(r"contains any|one of|none of|\bcontains (?=qlit)",part):
+            match = re.search(r"contains any|none of|one of|\bcontains (?=qlit)",part)
+            op = {"contains any":"contains_any","none of":"not_in","one of":"in"}.get(match[0],"contains_any")
             val = [value(t) for t in re.findall(r"qlit\d+|"+NUMBER+r"|\b(?:true|false|null|"+"|".join(ENUMS)+r")\b",part[match.end():])]
         elif name == "event.customer.age_band" and "aged 60 or_more" in part:
             op,val = "eq","60+"
@@ -197,7 +197,7 @@ def condition(text):
             else:
                 rhs = re.split(r"\b(?:equal to|equals|other than|is)\b",part)[-1].strip()
                 tokens = re.findall(r"qlit\d+|"+NUMBER+r"|\b(?:true|false|null)\b",rhs)
-                op = "neq" if re.search(r"not equal|other than",part) else "eq"
+                op = "neq" if re.search(r"not equal|other than|\bis not (?=qlit|-?\d|true\b|false\b|null\b)",part) else "eq"
                 if name == "event.type" and any(re.search(pattern,rhs) for pattern in OTHER_TYPES.values()):
                     val = next(k for k,pattern in OTHER_TYPES.items() if re.search(pattern,rhs))
                 elif name == "event.type" and any(re.search(pattern,rhs) for pattern in TYPES.values()):
