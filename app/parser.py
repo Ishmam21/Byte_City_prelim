@@ -1,0 +1,233 @@
+"""Local compiler for the spoken comparisons, catalog quantities and groups."""
+import re
+
+from .features import CATALOG, EVENT, OUT
+
+# Keep the more specific natural-language names before their component nouns.
+NAMES = [
+    ("counterparty.mins_since_beneficiary_add", r"(?:minutes|time|since|ago).*beneficiar|beneficiar.*(?:minutes|ago)"),
+    ("counterparty.first_seen_days", r"days.*(?:first paid|first payment|first seen)|first paid.*days"),
+    ("counterparty.confirmed_fraud", r"(?:payee|counterparty).*confirm.*fraud|confirmed fraudulent payee"),
+    ("counterparty.is_new", r"new payee|payee.*(?:never paid|new to)|never paid.*payee"),
+    ("txn.amount_pct_of_monthly_avg", r"percent|percentage|as a %"),
+    ("txn.geo_is_home", r"(?:matches|equals|at|in|same as).*home (?:city|district|location)|geo is home"),
+    ("txn.hour", r"dhaka.*hour|hour.*dhaka|local hour"),
+    ("account.balance", r"balance|available funds|could still spend"),
+    ("f.last_out_memo", r"(?:last|latest|most recent).*(?:transfer.*cash|outgoing).*memo|memo.*(?:transfer.*cash|outgoing)"),
+    ("f.last_memo", r"(?:last|latest|most recent).*memo|memo.*(?:latest|last|most recent)"),
+    ("f.last_reset_method", r"(?:last|latest|most recent).*reset.*method|method.*(?:latest|last|most recent).*reset"),
+    ("f.new_device", r"(?:latest|last|most recent).*new device|new device.*(?:latest|last|most recent).*change"),
+    ("event.customer.age_band", r"age band|aged\b"),
+    ("event.customer.account_age_days", r"account age|days.*account.*open|account.*days old"),
+    ("event.customer.last_active_days", r"last active|inactive.*days"),
+    ("event.customer.avg_monthly_out", r"monthly.*(?:outgoing|average)|average monthly"),
+    ("event.customer.home_geo", r"home (?:city|district|location)"),
+    ("event.customer.segment", r"segment|elderly customer|salaried customer|student customer"),
+    ("event.counterparty.bank", r"payee.s bank|payee bank"),
+    ("event.counterparty.name", r"payee.s name|payee name"),
+    ("event.counterparty.account_id", r"payee.s account|payee account"),
+    ("event.merchant.category", r"merchant.*category|merchant sells"),
+    ("event.merchant.country", r"merchant.*country"),
+    ("event.merchant.id", r"merchant.*(?:id|identifier)"),
+    ("event.biller_category", r"bill(?:er)?.*category"),
+    ("event.entry_mode", r"entry mode|point of sale|online card"),
+    ("event.rail", r"rail|sent by|via (?:npsb|rtgs|beftn)"),
+    ("event.counterparty.first_seen", r"date.*first paid|first.seen date"),
+    ("event.device_id", r"(?:current |payment.s )?device (?:used|identifier|id)"),
+    ("event.agent_id", r"(?:mfs |cash.out )?agent(?: identifier| id| who paid)"),
+    ("event.card_id", r"card (?:used|identifier|id)"),
+    ("event.customer.id", r"customer.s (?:identifier|id)|customer identifier"),
+    ("event.account_id", r"(?:source|own) account|account (?:identifier|id)"),
+    ("event.source_country", r"remittance.*(?:country|came from)|country.*remittance"),
+    ("event.old_device_id", r"old device|previous device"),
+    ("event.new_device_id", r"new device"),
+    ("event.method", r"reset method|method.*reset"),
+    ("event.source", r"salary source|who paid the salary|salary payer"),
+    ("event.ref_seq", r"referenced sequence|sequence.*verdict|verdict.*sequence"),
+    ("event.verdict", r"analyst.s verdict|verdict"),
+    ("event.success", r"login succeeded|login worked|login success"),
+    ("event.beneficiary.account_id", r"beneficiary.*account|saved payee.*account"),
+    ("event.beneficiary.name", r"beneficiary.*name|saved payee.*name"),
+    ("event.beneficiary.bank", r"beneficiary.*bank|saved payee.*bank"),
+    ("event.amount", r"\bamount\b"), ("event.memo", r"\bmemo\b"),
+    ("event.geo", r"location|city|district"),
+]
+TYPES = {"TRANSFER":r"transfer", "LOGIN":r"log[ -]?in|logg?ed in", "CARD_TXN":r"card (?:payment|transaction|charge)",
+         "BILL_PAY":r"bill payment", "MFS_CASHOUT":r"cash[ -]?out"}
+SINCE = [("sim_swap",r"sim.*swap"),("device_change",r"device.*chang"),("reset",r"password.*reset"),
+         ("fail",r"fail.*log|unsuccessful log"),("login",r"successful log|logged in successfully"),
+         ("out",r"outgoing payment")]
+NUMBER = r"(?<!\w)-?\d+(?!\w)"
+PREFIX = {"at least":"gte", "more than":"gt", "at most":"lte", "no more than":"lte","less than":"lt"}
+ENUMS = {"at a point of sale":"POS","point of sale":"POS","aged 60 or more":"60+",
+         "expat family":"EXPAT_FAMILY", **{v.lower():v for v in
+         "NPSB BEFTN RTGS INTERNAL POS ONLINE STUDENT SALARIED BUSINESS ELDERLY GENERAL FRAUD LEGIT".split()}}
+
+
+def aggregate(s, window):
+    kinds = {kind for kind, pattern in TYPES.items() if re.search(pattern,s)}
+    if "outgoing payment" in s:
+        kinds = OUT
+    distinct = re.search(r"different|distinct|unique",s)
+    op = "distinct" if distinct else "max" if re.search(r"largest|maximum|biggest|highest",s) else "sum" if re.search(r"sum|total|combined amount",s) else "count"
+    current = bool(re.search(r"includ(?:es?|ing) (?:the |this )?(?:current|payment|one)|current (?:event|payment) (?:also )?counts|counting this",s))
+    where = ""
+    if re.search(r"fail|unsuccessful|success.*false",s):
+        where = "failed"
+    elif "10000" in s and "device" in s and "amount" in s:
+        where = "amount>=10000"
+    elif re.search(r"(?:at most|no more than) 100\b|\b100 (?:taka )?or less",s):
+        where = "amount<=100"
+    elif re.search(r"new payee|never paid|first.seen.*null",s):
+        where = "new payee"
+    candidates = [(k,v) for k,v in CATALOG.items() if v.window == window and set(v.types) == kinds
+                  and v.op == op and v.current == current and v.where == where]
+    key = next((key for pattern,key in [(r"same payee","counterparty.account_id"),(r"same device","device_id"),
+               (r"same customer","customer.id"),(r"same account","account_id"),(r"same card","card_id")]
+               if re.search(pattern,s)),None)
+    if key:
+        candidates = [(k,v) for k,v in candidates if v.key == key]
+    if any(word in s for word in ("different devices","distinct devices","unique devices")):
+        candidates = [(k,v) for k,v in candidates if v.field == "device_id"]
+    return candidates[0][0] if len(candidates) == 1 else "unsupported"
+
+
+def fact(s):
+    window = re.search(r"(?:in|during|over) (?:the )?(?:(?:last|past|preceding|previous) )?(\d+)[ -]minutes?",s)
+    if window:
+        return aggregate(s,int(window[1]))
+    if re.search(r"since|ago|minutes.*(?:after|elapsed)",s):
+        for suffix, pattern in SINCE:
+            if re.search(pattern,s):
+                return "f.mins_since_" + suffix
+    if re.search(r"event (?:is|type)|(?:it.s|it is|this is) (?:a |an )?(?:transfer|card payment|bill payment|cash.out)",s) and not re.search(r"payee|amount|rail",s):
+        return "event.type"
+    for name, pattern in NAMES:
+        if re.search(pattern,s):
+            return name
+    for name in sorted(EVENT,key=len,reverse=True):
+        words = name[6:].replace("."," ").replace("_"," ")
+        if re.search(r"\b"+words+r"\b",s):
+            return name
+    return "unsupported"
+
+
+def condition(text):
+    literals = []
+    def mask(match):
+        literals.append(match[1])
+        return f" qlit{len(literals)-1} "
+    s = re.sub(r'"([^"]*)"',mask,text).lower().replace("’","'")
+    s = " ".join(s.split())
+    intro = re.search(r"\b(?:if|when|whenever|provided that)\b",s)
+    if not intro:
+        raise ValueError("expected condition introduction")
+    s = s[intro.end():]
+    s = re.split(r"(?:,?\s+(?:then\s+)?(?:approve|hold|decline) it\b|\.\s*(?:once that matches|and (?:keep|don't)|keep checking|don't check))",s,maxsplit=1)[0]
+    # Event-kind glosses and lists of quoted values can contain logical words.
+    s = re.sub(r"\([^()]*(?:transfer|cash-out|payment)[^()]*\)", " ", s)
+    s = re.sub(r"(qlit\d+)\s*,?\s*(?:and|or|,)\s*(?=qlit\d+)",r"\1 ",s)
+    s = re.sub(r",?\s*and on top of both of those\s*", " and ", s)
+    s = re.sub(r"\b(?:three|two|four) things(?: come together)?\s*:", "all of these: ", s)
+    s = re.sub(r",? which is (?:always|never) (?:true|false)", "", s)
+    # A catalog description may spell out the four outgoing event kinds inline.
+    s = re.sub(r"transfers?,? (?:mfs )?cash[ -]outs?,? card payments?,? (?:and|or) bill payments?", "outgoing payments", s)
+    kind_word = r"(?:transfers?|(?:mfs )?cash[ -]outs?|card payments?|bill payments?|logins?)"
+    s = re.sub(r"\b(" + kind_word + r") (?:or|and) (?=" + kind_word + r"\b)", r"\1 plus ", s)
+    s = re.sub(r"[, .]*(?:and )?(?:don.t check any further rules|keep checking the rest)\.?$", "", s)
+    s = s.strip(" .,")
+    # Protect numeric comparators before splitting on logical conjunctions.
+    s = re.sub(r"\bor (more|less)\b",r"or_\1",s)
+    def value(token):
+        if token.startswith("qlit"):
+            return literals[int(token[4:])]
+        if re.fullmatch(NUMBER,token):
+            return int(token)
+        return {"true":True,"false":False,"null":None}.get(token, ENUMS.get(token,token))
+    def atom(part):
+        name = fact(part)
+        op, val = None, None
+        if "is missing" in part or "missing or null" in part:
+            op = "is_missing"
+        elif re.search(r"contains any|one of|none of",part):
+            match = re.search(r"contains any|none of|one of",part)
+            op = {"contains any":"contains_any","none of":"not_in","one of":"in"}[match[0]]
+            val = [value(t) for t in re.findall(r"qlit\d+|"+NUMBER+r"|\b(?:true|false|null|"+"|".join(ENUMS)+r")\b",part[match.end():])]
+        elif name == "event.customer.age_band" and "aged 60 or_more" in part:
+            op,val = "eq","60+"
+        else:
+            # Window and historical filter numbers describe the fact itself.
+            comparisons = []
+            for m in re.finditer(r"(no more than|at most|at least|more than|less than) ("+NUMBER+r")|("+NUMBER+r")(?: (?:taka|minutes?|times))?(?: ago)? or_(more|less)",part):
+                comparisons.append((PREFIX[m[1]] if m[1] else {"more":"gte","less":"lte"}[m[4]],int(m[2] or m[3])))
+            if comparisons:
+                if len(comparisons)>1 and name in CATALOG and CATALOG[name].where in ("amount>=10000","amount<=100"):
+                    filt = ("gte",10000) if CATALOG[name].where == "amount>=10000" else ("lte",100)
+                    if filt in comparisons:
+                        comparisons.remove(filt)
+                if len(comparisons)!=1:
+                    raise ValueError("ambiguous threshold")
+                op,val = comparisons[0]
+            else:
+                rhs = re.split(r"\b(?:equal to|equals|other than|is)\b",part)[-1].strip()
+                tokens = re.findall(r"qlit\d+|"+NUMBER+r"|\b(?:true|false|null)\b",rhs)
+                op = "neq" if re.search(r"not equal|other than",part) else "eq"
+                if name == "event.type" and any(re.search(pattern,rhs) for pattern in TYPES.values()):
+                    val = next(k for k,pattern in TYPES.items() if re.search(pattern,rhs))
+                elif name == "event.customer.age_band" and re.search(r"\b(?:18-25|26-35|36-45|46-59|60\+)($|\s)",rhs):
+                    val = re.search(r"18-25|26-35|36-45|46-59|60\+",rhs)[0]
+                elif tokens:
+                    val = value(tokens[-1])
+                elif any(re.search(r"\b"+e+r"\b",part) for e in ENUMS):
+                    val = next(v for e,v in ENUMS.items() if re.search(r"\b"+e+r"\b",part))
+                elif name in ("counterparty.is_new","counterparty.confirmed_fraud","txn.geo_is_home"):
+                    val = True
+                else:
+                    raise ValueError("unrecognized comparison")
+        return dict(fact=name,op=op,value=val)
+
+    # Prefix groups consume their own children before the surrounding group resumes.
+    s = s.replace("missing or null","missing").replace("ignoring case:", " ").replace("ignoring case,", " ")
+    s = re.sub(r",\s*(?=(?:and|or)\b)", " ", s)
+    s = re.sub(r",\s*(?=qlit\d+)", " ", s)
+    literal_word = r"(?:qlit\d+|-?\d+|true|false|null|" + "|".join(ENUMS) + r")"
+    s = re.sub(r"(?<=\w)\s*(?:,\s*(?:and |or )?| and | or )(?=" + literal_word + r"\b)", " ", s)
+    tokens = [t.strip(" .:") for t in re.split(r"\s*(,|\band\b|\bor\b)\s*",s) if t.strip(" .:")]
+    pos = 0
+    def parse(depth=1):
+        nonlocal pos
+        if pos >= len(tokens) or depth > 5:
+            raise ValueError("invalid condition depth or missing child")
+        head = tokens[pos]
+        for prefix,kind in [("it is not the case that","not"),("both","all"),("either","any"),
+                            ("all of these","all"),("any one of these","any")]:
+            if head.startswith(prefix+" ") or head.startswith(prefix+":"):
+                tokens[pos] = head[len(prefix):].strip(" :")
+                first = parse(depth+1)
+                if kind == "not":
+                    return {"not":first}
+                children = [first]
+                while pos < len(tokens) and tokens[pos] in (",","and" if kind=="all" else "or"):
+                    pos += 1
+                    children.append(parse(depth+1))
+                    if prefix in ("both","either"):
+                        break
+                if len(children)<2:
+                    raise ValueError("missing group child")
+                return {kind:children}
+        pos += 1
+        if "empty list of conditions" in head:
+            return {"all" if "all" in head else "any":[]}
+        return atom(head)
+    first = parse()
+    children = [first]
+    kind = None
+    while pos < len(tokens):
+        connector = tokens[pos]
+        pos += 1
+        next_kind = "any" if connector=="or" else "all"
+        if kind and next_kind != kind:
+            raise ValueError("ambiguous ungrouped condition")
+        kind = next_kind
+        children.append(parse())
+    return {kind:children} if kind else first

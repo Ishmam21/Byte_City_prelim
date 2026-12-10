@@ -10,7 +10,7 @@ Use Python 3.11 or later. Install dependencies into a virtual environment.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-LLM_MODE=fake uvicorn app.main:app --host 127.0.0.1 --port 8139 --workers 1
+LLM_MODE=local uvicorn app.main:app --host 127.0.0.1 --port 8139 --workers 1
 ```
 
 In a second shell with the same virtual environment active, run these against the local service.
@@ -22,17 +22,15 @@ python -m scripts.load http://127.0.0.1:8139
 python -m scripts.fuzz http://127.0.0.1:8139
 ```
 
-The fixture driver opens seq 4, waits 60 ms, confirms its request is still pending, then sends seq 3. It compares every scored field and checks that a replay after SESSION_END returns the original bytes. The offline compiler only knows the fixture's three rule texts. A ruleset with zero enabled rules also works offline.
+The fixture driver opens seq 4, waits 60 ms, confirms its request is still pending, then sends seq 3. It compares every scored field and checks that a replay after SESSION_END returns the original bytes. The default local compiler parses rule text on the server. It needs no API key. Use `python -m scripts.smoke` to compare cold and cached translations to the Night 0 rule trees.
 
-## Puku and deployment
+## Deployment
 
-Set `PUKU_BASE_URL` to the HTTPS gateway from the Puku account, `LLM_API_KEY` to its key, and `LLM_MODEL` to the model to test. The default is `puku-ai-2.7`. Use the existing ignored `.env` for local configuration and host secrets for deployment. Test live compilation with `python -m scripts.smoke`. It checks all three rule texts with an empty cache and repeats both rulesets with a warm cache.
-
-For hosting, use one always-on instance and one Uvicorn worker. Use `uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --workers 1`, with `LLM_MODE=live`. A process restart clears session state. Use the same replay and load commands with the public HTTPS URL once deployed.
+For hosting, use one always-on instance and one Uvicorn worker. Use `uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --workers 1`, with `LLM_MODE=local`. A process restart clears session state. Use the same replay and load commands with the public HTTPS URL once deployed.
 
 ## Behavior choices
 
-Continuing matches resolve to the strongest decision, with distinct fraud reasons in evaluation order. Declared payload fields determine identity, including `received_at` and whether `memo` was present. Extra fields are ignored. Whole-number fields require integer JSON tokens. Gap timing uses the first remaining buffered admission as evidence and skips only the absent prefix. Unsupported facts are missing. A failed compile consumes the sequence and replays its 422. A failed start retains the supplied default and an empty active ruleset. A failed update retains the previous ruleset. Finalized responses remain available after SESSION_END.
+Continuing matches resolve to the strongest decision, with distinct reasons from matches at that strength in evaluation order. Return NONE only when those matches supply no fraud reason. Declared payload fields determine identity, including whether `memo` was present. A duplicate can carry a different valid `received_at`. Extra fields are ignored. Whole-number fields require integer JSON tokens. Gap timing uses the first remaining buffered admission as evidence and skips only the absent prefix. Unsupported facts are missing. A failed compile consumes the sequence and replays its 422. A failed start retains the supplied default and an empty active ruleset. A failed update retains the previous ruleset. Finalized responses remain available after SESSION_END.
 
 ## Measured checks
 

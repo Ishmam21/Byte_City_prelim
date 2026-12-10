@@ -44,7 +44,8 @@ class Session:
 
     def admit(self, event, arrived):
         seq = event["seq"]
-        identity = json.dumps(event, sort_keys=True, separators=(",",":"))
+        payload = {key: value for key, value in event.items() if key != "received_at"}
+        identity = json.dumps(payload, sort_keys=True, separators=(",",":"))
         if seq in self.final:
             previous, response = self.final[seq]
             return response if identity == previous else error(409, "PAYLOAD_MISMATCH")

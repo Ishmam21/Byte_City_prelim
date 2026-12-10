@@ -29,10 +29,11 @@ def rulesets():
 
 async def main():
     load_dotenv()
-    if not os.getenv("PUKU_BASE_URL"):
+    local = os.getenv("LLM_MODE", "local") != "live"
+    if not local and not os.getenv("PUKU_BASE_URL"):
         raise SystemExit("Cold test blocked: PUKU_BASE_URL is missing")
     from app.compiler import Compiler
-    compiler = Compiler(fake=False)
+    compiler = Compiler(local=local)
     try:
         for spec in rulesets() * 2:
             start = monotonic()

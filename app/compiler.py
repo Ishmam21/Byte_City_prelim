@@ -95,7 +95,8 @@ def validate_node(node, text, depth=1):
 
 
 class Compiler:
-    def __init__(self, fake=False):
+    def __init__(self, fake=False, local=False):
+        self.local = local
         self.client = httpx.AsyncClient()
         self.cache = {}
         self.pending = {}
@@ -139,6 +140,12 @@ class Compiler:
     async def one(self, rule):
         text = rule["text"]
         fields = outcome(text)
+        if self.local and text not in self.cache:
+            from .parser import condition
+            try:
+                self.cache[text] = condition(text)
+            except (ValueError, IndexError, RecursionError) as exc:
+                raise CompilationError(str(exc)) from exc
         if text not in self.cache:
             if text not in self.pending:
                 task = asyncio.create_task(asyncio.wait_for(self.translate(text), 5))

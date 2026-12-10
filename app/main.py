@@ -17,7 +17,7 @@ from scripts.smoke import FIXTURE
 @asynccontextmanager
 async def lifespan(app):
     load_dotenv()
-    app.state.service = Service(Compiler(fake=os.getenv("LLM_MODE") == "fake"))
+    app.state.service = Service(Compiler(fake=os.getenv("LLM_MODE") == "fake", local=os.getenv("LLM_MODE", "local") == "local"))
     try:
         yield
     finally:

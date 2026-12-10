@@ -55,7 +55,7 @@ def test_pending_and_gap():
             start["config"]["gap_timeout_ms"] = 35
             assert (await send(start))[0] == 200
             first = asyncio.create_task(send(third))
-            duplicate = asyncio.create_task(send(third))
+            duplicate = asyncio.create_task(send(dict(third, received_at=fifth["received_at"])))
             await asyncio.sleep(.005)
             assert not first.done()
             assert (await send(dict(third,amount=3)))[1] == {"error":"PAYLOAD_MISMATCH"}
@@ -213,3 +213,32 @@ def test_failed_update_preserves_previous_default_and_rules(monkeypatch):
         assert held.json()["matched_rules"] == ["R-ATO-03"]
         later = dict(transfer,seq=7,ts="2026-12-11T02:00:00+06:00",received_at="2026-12-11T02:00:00+06:00")
         assert client.post("/decide",json=later).json()["decision"] == "APPROVE"
+
+
+@pytest.mark.parametrize("winning_reasons,expected", [
+    (["with no fraud reason", "as card testing", "as mule activity", "as card testing"],
+     ["CARD_TESTING", "MULE_ACTIVITY"]),
+    (["with no fraud reason"], ["NONE"]),
+])
+def test_winning_reasons_and_duplicate_delivery(monkeypatch, winning_reasons, expected):
+    monkeypatch.setenv("LLM_MODE", "local")
+    start, first, later = events(2)
+    outcomes = ["approve it as a dormant reactivation", "hold it as an account takeover"]
+    outcomes.extend("decline it " + reason for reason in winning_reasons)
+    rules = [dict(id=str(i), priority=i, enabled=True,
+                  text=f"If the amount is at least 10, {outcome}, and keep checking the rest.")
+             for i, outcome in enumerate(outcomes)]
+    start["config"]["rules"]["rules"] = rules
+    with TestClient(app) as client:
+        assert client.post("/decide", json=start).status_code == 200
+        original = client.post("/decide", json=first)
+        assert original.status_code == 200
+        body = original.json()
+        assert body["decision"] == "DECLINE"
+        assert body["reason_codes"] == expected
+        assert body["matched_rules"] == [r["id"] for r in rules]
+        retry = dict(first, received_at=later["received_at"])
+        replay = client.post("/decide", json=retry)
+        assert (replay.status_code, replay.content) == (200, original.content)
+        conflict = client.post("/decide", json=dict(retry, amount=11))
+        assert (conflict.status_code, conflict.json()) == (409, {"error":"PAYLOAD_MISMATCH"})

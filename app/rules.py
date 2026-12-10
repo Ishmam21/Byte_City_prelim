@@ -44,4 +44,8 @@ def resolve_matches(matches, default):
         return default["decision"], [default["reason"]]
     strength = ["APPROVE", "HOLD", "DECLINE"]
     decision = max((r["decision"] for r in matches), key=strength.index)
-    return decision, list(dict.fromkeys(r["reason"] for r in matches if r["reason"] != "NONE")) or ["NONE"]
+    winning_reasons = dict.fromkeys(
+        rule["reason"] for rule in matches
+        if rule["decision"] == decision and rule["reason"] != "NONE"
+    )
+    return decision, list(winning_reasons) or ["NONE"]
